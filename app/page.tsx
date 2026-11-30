@@ -334,6 +334,27 @@ export default function Page() {
   const sendLeadToWhatsapp = (id: string): boolean => {
     const lead = leads.find((item) => item.id === id)
     if (!lead) return false
+
+    // Impede uma nova abordagem quando a empresa já foi contatada ou já consta no histórico.
+    const normalizeCompanyText = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLowerCase()
+    const currentPhone = normalizePhone(lead.whatsapp, lead.country)
+    const isSameCompany = (entry: DeletedCompany | string) => {
+      if (typeof entry === 'string') return normalizeCompanyText(entry) === normalizeCompanyText(lead.name)
+      const sameNameAndCity = normalizeCompanyText(entry.name) === normalizeCompanyText(lead.name)
+        && normalizeCompanyText(entry.city) === normalizeCompanyText(lead.city)
+        && normalizeCompanyText(entry.state) === normalizeCompanyText(lead.state)
+      return sameNameAndCity || Boolean(currentPhone && entry.name && normalizeCompanyText(entry.name) === normalizeCompanyText(lead.name))
+    }
+    const repeatedInLeads = leads.some((item) => item.id !== id && (
+      leadKey(item) === leadKey(lead)
+      || Boolean(currentPhone && normalizePhone(item.whatsapp, item.country) === currentPhone)
+    ))
+    const repeatedInHistory = deletedCompanyHistory.some(isSameCompany)
+    if (repeatedInLeads || repeatedInHistory) {
+      window.alert('Empresa repetida! Esta empresa já está cadastrada ou já recebeu uma abordagem. A mensagem pelo WhatsApp foi bloqueada.')
+      return false
+    }
+
     const day = approachDayKey()
     try {
       const saved = JSON.parse(window.localStorage.getItem('prospecmap-daily-approaches') || '{}')
