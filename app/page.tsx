@@ -343,7 +343,7 @@ export default function Page() {
       const sameNameAndCity = normalizeCompanyText(entry.name) === normalizeCompanyText(lead.name)
         && normalizeCompanyText(entry.city) === normalizeCompanyText(lead.city)
         && normalizeCompanyText(entry.state) === normalizeCompanyText(lead.state)
-      return sameNameAndCity || Boolean(currentPhone && entry.name && normalizeCompanyText(entry.name) === normalizeCompanyText(lead.name))
+      return sameNameAndCity
     }
     const repeatedInLeads = leads.some((item) => item.id !== id && (
       leadKey(item) === leadKey(lead)
