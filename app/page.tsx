@@ -143,6 +143,7 @@ export default function Page() {
   const [foodLoading, setFoodLoading] = useState(false)
   const [foodError, setFoodError] = useState('')
   const [foodMessage, setFoodMessage] = useState('')
+  const [foodUsedCombos, setFoodUsedCombos] = useState<string[]>([])
   const foodCategories = ['Restaurante', 'Pizzaria', 'Lanchonete', 'Salgaderia']
   const approachDayKey = () => {
     const now = new Date()
@@ -237,6 +238,8 @@ export default function Page() {
   useEffect(() => { if (isLoaded) window.localStorage.setItem('prospecmap-leads', JSON.stringify(leads)) }, [leads, isLoaded])
   useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-food-leads'); setFoodLeads(saved ? JSON.parse(saved) : []) } catch { setFoodLeads([]) } }, [])
   useEffect(() => { window.localStorage.setItem('prospecmap-food-leads', JSON.stringify(foodLeads)) }, [foodLeads])
+  useEffect(() => { try { setFoodUsedCombos(JSON.parse(window.localStorage.getItem('prospecmap-food-used-combos') || '[]')) } catch { setFoodUsedCombos([]) } }, [])
+  useEffect(() => { window.localStorage.setItem('prospecmap-food-used-combos', JSON.stringify(foodUsedCombos)) }, [foodUsedCombos])
   useEffect(() => {
     if (mapsCountry !== 'BR' || !mapsState) { setMapsCities([]); setMapsCity(''); return }
     let cancelled = false
@@ -503,20 +506,30 @@ export default function Page() {
   }
 
 
-  const searchFoodBusinesses = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!foodCity.trim() || !foodState.trim()) { setFoodError('Informe cidade e estado.'); return }
+  const searchFoodBusinesses = async () => {
     setFoodLoading(true); setFoodError(''); setFoodMessage('')
     try {
-      const response = await fetch('/api/hasdata/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ niche: foodNiche, city: foodCity.trim(), state: foodState.trim(), country: 'BR' }) })
+      const state = brazilStates[Math.floor(Math.random() * brazilStates.length)]
+      const cityResponse = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/' + state.uf + '/municipios?orderBy=nome')
+      if (!cityResponse.ok) throw new Error('Não foi possível sortear uma cidade do IBGE. Tente novamente.')
+      const cityData = await cityResponse.json() as Array<{ nome: string }>
+      const cityNames = cityData.map((item) => item.nome)
+      if (!cityNames.length) throw new Error('Não foram encontradas cidades para a busca.')
+      const used = new Set(foodUsedCombos)
+      const available = foodCategories.flatMap((category) => cityNames.map((city) => ({ category, city, state: state.uf }))).filter((item) => !used.has([item.category, item.city, item.state].join('|')))
+      if (!available.length) { setFoodUsedCombos([]); throw new Error('As combinações desta região já foram pesquisadas. Clique novamente para iniciar uma nova rodada.') }
+      const chosen = available[Math.floor(Math.random() * available.length)]
+      const combo = [chosen.category, chosen.city, chosen.state].join('|')
+      setFoodUsedCombos((current) => [...current, combo])
+      const response = await fetch('/api/hasdata/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ niche: chosen.category, city: chosen.city, state: chosen.state, country: 'BR' }) })
       const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Não foi possível pesquisar.')
+      if (!response.ok) throw new Error(payload.error || 'Não foi possível pesquisar estabelecimentos.')
       const results = Array.isArray(payload.results) ? payload.results : []
-      const imported: FoodLead[] = results.filter((p: {name?:string;phone?:string}) => Boolean(p.name?.trim()) && Boolean(p.phone?.trim())).map((p: {name:string;phone:string;address?:string;type?:string}) => ({ id: crypto.randomUUID(), name: p.name.trim(), niche: p.type || foodNiche, city: foodCity.trim(), state: foodState.trim().toUpperCase(), whatsapp: normalizePhone(p.phone, 'Brasil'), address: p.address || '' }))
+      const imported: FoodLead[] = results.filter((p: {name?:string;phone?:string}) => Boolean(p.name?.trim()) && Boolean(p.phone?.trim())).map((p: {name:string;phone:string;address?:string;type?:string}) => ({ id: crypto.randomUUID(), name: p.name.trim(), niche: p.type || chosen.category, city: chosen.city, state: chosen.state, whatsapp: normalizePhone(p.phone, 'Brasil'), address: p.address || '' }))
       const known = new Set(foodLeads.map((x) => x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase() + '|' + x.whatsapp))
       const unique = imported.filter((x) => { const k=x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()+'|'+x.whatsapp; if(known.has(k)) return false; known.add(k); return true })
       setFoodLeads((current) => [...unique, ...current])
-      setFoodMessage(unique.length ? unique.length+' estabelecimento(s) adicionado(s).'+(imported.length>unique.length?' Repetidos foram ignorados.':'') : 'Nenhum estabelecimento novo com telefone foi encontrado.')
+      setFoodMessage(chosen.category + ' · ' + chosen.city + '/' + chosen.state + ': ' + (unique.length ? unique.length+' estabelecimento(s) adicionado(s).'+(imported.length>unique.length?' Repetidos foram ignorados.':'') : 'nenhum estabelecimento novo com telefone foi encontrado. Clique para sortear outra busca.'))
     } catch (error) { setFoodError(error instanceof Error ? error.message : 'Erro na pesquisa.') }
     finally { setFoodLoading(false) }
   }
@@ -544,13 +557,10 @@ Posso mostrar como funciona para o seu estabelecimento?`
     </div></section>
     {activeProject === 'food' ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-5 sm:px-6 lg:px-8">
       <div className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#123a32] to-[#14283d] p-5 sm:p-7"><p className="text-xs font-bold uppercase tracking-wider text-emerald-300">Projeto independente · alimentação</p><h2 className="mt-2 text-2xl font-black text-white sm:text-3xl">Prospecção Comanda Fácil</h2><p className="mt-2 text-sm leading-6 text-slate-300">Busque exclusivamente restaurantes, pizzarias, lanchonetes e salgaderias. A carteira é separada do ProspecMap.</p></div>
-      <form onSubmit={searchFoodBusinesses} className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5"><h3 className="font-bold">Buscar estabelecimentos no Google Maps</h3><div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Tipo<select value={foodNiche} onChange={(e)=>setFoodNiche(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 font-normal">{foodCategories.map((c)=><option key={c}>{c}</option>)}</select></label>
-        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Cidade<input value={foodCity} onChange={(e)=>setFoodCity(e.target.value)} placeholder="Ex.: Macaúbas" className="h-11 rounded-xl border border-slate-200 px-3 font-normal" required /></label>
-        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Estado<input value={foodState} onChange={(e)=>setFoodState(e.target.value)} placeholder="Ex.: BA" className="h-11 rounded-xl border border-slate-200 px-3 font-normal" required /></label></div>
-        <button type="submit" disabled={foodLoading} className="mt-4 flex h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-60">{foodLoading?<LoaderCircle className="size-4 animate-spin"/>:<Search className="size-4"/>}{foodLoading?'Buscando...':'Buscar estabelecimentos'}</button>
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5"><div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><UtensilsCrossed className="size-5" /></span><div><h3 className="font-bold">Busca automática de estabelecimentos</h3><p className="text-xs text-slate-500">O painel sorteia o tipo de negócio, a cidade e o estado. Não precisa preencher nada.</p></div></div>
+        <button type="button" onClick={searchFoodBusinesses} disabled={foodLoading} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60 sm:w-auto">{foodLoading?<LoaderCircle className="size-4 animate-spin"/>:<Search className="size-4"/>}{foodLoading?'Buscando aleatoriamente...':'Buscar estabelecimentos'}</button>
         {foodError&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{foodError}</p>}{foodMessage&&<p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{foodMessage}</p>}
-      </form>
+      </div>
       <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><div className="mb-3 flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Carteira Comanda Fácil</p><h3 className="text-lg font-bold text-slate-900">Estabelecimentos encontrados</h3></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800">{foodLeads.length}</span></div>
         {foodLeads.length===0?<p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Faça uma busca para encontrar estabelecimentos.</p>:<div className="grid gap-3 md:grid-cols-2">{foodLeads.map((lead)=><article key={lead.id} className="rounded-xl border border-slate-200 p-4"><h4 className="font-bold text-slate-900">{lead.name}</h4><p className="mt-1 text-xs text-emerald-700">{lead.niche} · {lead.city}, {lead.state}</p>{lead.address&&<p className="mt-2 text-xs text-slate-500">{lead.address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {lead.whatsapp}</p><div className="mt-4 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(lead)} className="inline-flex items-center gap-2 rounded-xl bg-[#16834b] px-4 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==lead.id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>)}</div>}
       </div>
