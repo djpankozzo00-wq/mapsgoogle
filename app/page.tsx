@@ -138,7 +138,7 @@ export default function Page() {
   const [floatingLeadMinimized, setFloatingLeadMinimized] = useState(false)
   const [foodFloatingMinimized, setFoodFloatingMinimized] = useState(false)
   const [activeProject, setActiveProject] = useState<'main' | 'food'>('main')
-  const [foodLeads, setFoodLeads] = useState<FoodLead[]>([])
+  const [foodLeads, setFoodLeads] = useState<FoodLead[]>([])\n  const [foodApproachHistory, setFoodApproachHistory] = useState<FoodLead[]>([])
   const [foodNiche, setFoodNiche] = useState('Restaurante')
   const [foodCity, setFoodCity] = useState('')
   const [foodState, setFoodState] = useState('')
@@ -259,7 +259,7 @@ export default function Page() {
   useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-deleted-company-history'); setDeletedCompanyHistory(saved ? JSON.parse(saved) : []) } catch { setDeletedCompanyHistory([]) } finally { setHistoryLoaded(true) } }, [])
   useEffect(() => { if (historyLoaded) window.localStorage.setItem('prospecmap-deleted-company-history', JSON.stringify(deletedCompanyHistory)) }, [deletedCompanyHistory, historyLoaded])
   useEffect(() => { if (isLoaded) window.localStorage.setItem('prospecmap-leads', JSON.stringify(leads)) }, [leads, isLoaded])
-  useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-food-leads'); setFoodLeads(saved ? JSON.parse(saved) : []) } catch { setFoodLeads([]) } }, [])
+  useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-food-leads'); setFoodLeads(saved ? JSON.parse(saved) : []) } catch { setFoodLeads([]) } }, [])\n  useEffect(() => { try { const saved = window.localStorage.getItem('comandafacil-approach-history'); setFoodApproachHistory(saved ? JSON.parse(saved) : []) } catch { setFoodApproachHistory([]) } }, [])\n  useEffect(() => { window.localStorage.setItem('comandafacil-approach-history', JSON.stringify(foodApproachHistory)) }, [foodApproachHistory])
   useEffect(() => { window.localStorage.setItem('prospecmap-food-leads', JSON.stringify(foodLeads)) }, [foodLeads])
   useEffect(() => { try { setFoodUsedCombos(JSON.parse(window.localStorage.getItem('prospecmap-food-used-combos') || '[]')) } catch { setFoodUsedCombos([]) } }, [])
   useEffect(() => { window.localStorage.setItem('prospecmap-food-used-combos', JSON.stringify(foodUsedCombos)) }, [foodUsedCombos])
@@ -570,20 +570,24 @@ Conheça: https://shre.ink/ComandaFacil`
     return Boolean(opened)
   }
   const approachFoodLead = (lead: FoodLead) => {
-    if (!openFoodWhatsapp(lead)) return
+    // Mesmo fluxo do ProspecMap: registrar, atualizar o contador diário,
+    // salvar no histórico e retirar o estabelecimento da carteira.
     const day = approachDayKey()
-    let current = 0
     try {
       const saved = JSON.parse(window.localStorage.getItem('comandafacil-daily-approaches') || '{}')
-      current = saved.day === day ? Math.max(0, Number(saved.count) || 0) : 0
-      const next = current + 1
-      window.localStorage.setItem('comandafacil-daily-approaches', JSON.stringify({ day, count: next }))
-      setFoodDailyApproaches(next)
+      const count = saved.day === day ? Number(saved.count) || 0 : 0
+      const nextCount = count + 1
+      window.localStorage.setItem('comandafacil-daily-approaches', JSON.stringify({ day, count: nextCount }))
+      setFoodDailyApproaches(nextCount)
+      setFoodApproachHistory((current) => [{ ...lead, approachedAt: new Date().toISOString() } as FoodLead, ...current])
+      setFoodLeads((current) => current.filter((item) => item.id !== lead.id))
     } catch {
-      setFoodDailyApproaches((value) => value + 1)
+      window.alert('Não foi possível registrar a abordagem neste navegador.')
+      return
     }
-    setFoodLeads((currentLeads) => currentLeads.filter((item) => item.id !== lead.id))
-    setFoodMessage(lead.name + ' foi marcado como abordado. Próximo estabelecimento carregado.')
+    // Abrir WhatsApp após registrar para que a carteira avance como no ProspecMap.
+    openFoodWhatsapp(lead)
+    setFoodMessage(lead.name + ' foi registrada no histórico de abordagens. Próximo estabelecimento carregado.')
   }
 
   if (demoLead) return <EditorialDemoPage lead={demoLead} onBack={() => setDemoLead(null)} />
