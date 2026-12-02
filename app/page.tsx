@@ -2,13 +2,14 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import SitePhotoManager, { type SitePhoto } from '@/components/site-photo-manager'
-import { ArrowLeft, ArrowRight, Building2, Check, CheckCircle2, ChevronDown, ExternalLink, Filter, MapPin, MessageCircle, Pencil, Search, ShieldCheck, Sparkles, StickyNote, Trash2, X, MapPinned, LoaderCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Building2, Check, CheckCircle2, ChevronDown, ExternalLink, Filter, MapPin, MessageCircle, Pencil, Search, ShieldCheck, Sparkles, StickyNote, Trash2, X, MapPinned, LoaderCircle, UtensilsCrossed } from 'lucide-react'
 
 type LeadStatus = 'A contactar' | 'Em negociação' | 'Fechado' | 'Rejeitado'
 type WhatsappCheck = 'Não verificado' | 'Confirmado no WhatsApp' | 'Não encontrado no WhatsApp'
 type Lead = { id: string; name: string; niche: string; city: string; state: string; country: string; status: LeadStatus; whatsapp: string; notes: string; whatsappCheck?: WhatsappCheck }
 type DeletedCompany = { name: string; city: string; state: string; country: string; niche: string; cep: string; mapsUrl: string }
 type SiteRecord = { id: string; slug: string; site_data: { leadId?: string; name: string; niche: string; city: string; state: string; country: string; whatsapp: string; logoUrl?: string; photos?: SitePhoto[] }; payment_status: 'pending' | 'paid'; site_status: 'preview' | 'published'; pix_key: string; price: number }
+type FoodLead = { id: string; name: string; niche: string; city: string; state: string; whatsapp: string; address: string }
 const statuses: LeadStatus[] = ['A contactar', 'Em negociação', 'Fechado', 'Rejeitado']
 const exampleLeads: Lead[] = [
   { id: 'example-1', name: 'Pizzaria Bella Napoli', niche: 'Pizzaria', city: 'Campinas', state: 'SP', country: 'Brasil', status: 'A contactar', whatsapp: '5519998765432', notes: 'Encontrada no Google Maps. Instagram ativo, mas sem site próprio.' },
@@ -134,6 +135,15 @@ export default function Page() {
   const [countdownNow, setCountdownNow] = useState(Date.now())
   const [scheduleModeEnabled, setScheduleModeEnabled] = useState(true)
   const [floatingLeadMinimized, setFloatingLeadMinimized] = useState(false)
+  const [activeProject, setActiveProject] = useState<'main' | 'food'>('main')
+  const [foodLeads, setFoodLeads] = useState<FoodLead[]>([])
+  const [foodNiche, setFoodNiche] = useState('Restaurante')
+  const [foodCity, setFoodCity] = useState('')
+  const [foodState, setFoodState] = useState('')
+  const [foodLoading, setFoodLoading] = useState(false)
+  const [foodError, setFoodError] = useState('')
+  const [foodMessage, setFoodMessage] = useState('')
+  const foodCategories = ['Restaurante', 'Pizzaria', 'Lanchonete', 'Salgaderia']
   const approachDayKey = () => {
     const now = new Date()
     const local = new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))
@@ -225,6 +235,8 @@ export default function Page() {
   useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-deleted-company-history'); setDeletedCompanyHistory(saved ? JSON.parse(saved) : []) } catch { setDeletedCompanyHistory([]) } finally { setHistoryLoaded(true) } }, [])
   useEffect(() => { if (historyLoaded) window.localStorage.setItem('prospecmap-deleted-company-history', JSON.stringify(deletedCompanyHistory)) }, [deletedCompanyHistory, historyLoaded])
   useEffect(() => { if (isLoaded) window.localStorage.setItem('prospecmap-leads', JSON.stringify(leads)) }, [leads, isLoaded])
+  useEffect(() => { try { const saved = window.localStorage.getItem('prospecmap-food-leads'); setFoodLeads(saved ? JSON.parse(saved) : []) } catch { setFoodLeads([]) } }, [])
+  useEffect(() => { window.localStorage.setItem('prospecmap-food-leads', JSON.stringify(foodLeads)) }, [foodLeads])
   useEffect(() => {
     if (mapsCountry !== 'BR' || !mapsState) { setMapsCities([]); setMapsCity(''); return }
     let cancelled = false
@@ -490,9 +502,59 @@ export default function Page() {
     }
   }
 
+
+  const searchFoodBusinesses = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!foodCity.trim() || !foodState.trim()) { setFoodError('Informe cidade e estado.'); return }
+    setFoodLoading(true); setFoodError(''); setFoodMessage('')
+    try {
+      const response = await fetch('/api/hasdata/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ niche: foodNiche, city: foodCity.trim(), state: foodState.trim(), country: 'BR' }) })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error || 'Não foi possível pesquisar.')
+      const results = Array.isArray(payload.results) ? payload.results : []
+      const imported: FoodLead[] = results.filter((p: {name?:string;phone?:string}) => Boolean(p.name?.trim()) && Boolean(p.phone?.trim())).map((p: {name:string;phone:string;address?:string;type?:string}) => ({ id: crypto.randomUUID(), name: p.name.trim(), niche: p.type || foodNiche, city: foodCity.trim(), state: foodState.trim().toUpperCase(), whatsapp: normalizePhone(p.phone, 'Brasil'), address: p.address || '' }))
+      const known = new Set(foodLeads.map((x) => x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase() + '|' + x.whatsapp))
+      const unique = imported.filter((x) => { const k=x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()+'|'+x.whatsapp; if(known.has(k)) return false; known.add(k); return true })
+      setFoodLeads((current) => [...unique, ...current])
+      setFoodMessage(unique.length ? unique.length+' estabelecimento(s) adicionado(s).'+(imported.length>unique.length?' Repetidos foram ignorados.':'') : 'Nenhum estabelecimento novo com telefone foi encontrado.')
+    } catch (error) { setFoodError(error instanceof Error ? error.message : 'Erro na pesquisa.') }
+    finally { setFoodLoading(false) }
+  }
+  const openFoodWhatsapp = (lead: FoodLead) => {
+    const message = `Olá, tudo bem? 😊
+
+Meu nome é Fabrício e gostaria de apresentar o Comanda Fácil, uma solução para modernizar o atendimento do seu ${lead.niche.toLowerCase()}.
+
+Com o garçom virtual, o cliente aponta a câmera para o QR Code, acessa o cardápio digital e faz o pedido com praticidade, sem precisar chamar o garçom a todo momento. Sua equipe ganha agilidade e o estabelecimento organiza melhor os pedidos.
+
+Conheça: https://shre.ink/ComandaFacil
+
+Posso mostrar como funciona para o seu estabelecimento?`
+    const phone = lead.whatsapp.replace(/\\D/g, '')
+    if (!phone) { window.alert('Telefone inválido para WhatsApp.'); return }
+    window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(message), '_blank', 'noopener,noreferrer')
+  }
+
   if (demoLead) return <EditorialDemoPage lead={demoLead} onBack={() => setDemoLead(null)} />
   return <main className="prospecmap-dashboard min-h-screen w-full min-w-0 overflow-x-hidden bg-[#0b1319] text-white">
     <header className="relative overflow-hidden bg-[#14283d] text-white"><div className="mx-auto max-w-6xl px-4 pb-7 pt-5 sm:px-6 lg:px-8"><div className="flex items-center justify-between gap-4 pr-28"><div className="flex items-center gap-3"><img src="/icon.svg" alt="Ícone do ProspecMap" className="size-10 rounded-2xl object-cover shadow-sm" /><div><p className="text-lg font-bold tracking-tight">ProspecMap</p><p className="text-xs text-slate-300">Prospecção de plaquinhas virtuais</p><p className="text-xs text-slate-300">{leads.length} leads na carteira</p></div></div></div><div className="mt-7"><p className="text-sm font-medium text-[#d9c28f]">Painel de prospecção</p><h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Encontre sua próxima oportunidade.</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Encontre empresas, confira o contato e prepare uma mensagem personalizada para apresentar sua plaquinha virtual.</p></div><div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-slate-200"><span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">1. Busque empresas</span><span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">2. Confira o WhatsApp</span><span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">3. Gere sua abordagem</span></div></div></header>
+    <section className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 lg:px-8"><div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#142630] p-2">
+      <button type="button" onClick={() => setActiveProject('main')} className={`rounded-xl px-3 py-3 text-sm font-bold ${activeProject === 'main' ? 'bg-white text-[#172b42]' : 'text-slate-300'}`}>ProspecMap</button>
+      <button type="button" onClick={() => setActiveProject('food')} className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-bold ${activeProject === 'food' ? 'bg-emerald-400 text-[#08251d]' : 'text-slate-300'}`}><UtensilsCrossed className="size-4" />Comanda Fácil</button>
+    </div></section>
+    {activeProject === 'food' ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-5 sm:px-6 lg:px-8">
+      <div className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#123a32] to-[#14283d] p-5 sm:p-7"><p className="text-xs font-bold uppercase tracking-wider text-emerald-300">Projeto independente · alimentação</p><h2 className="mt-2 text-2xl font-black text-white sm:text-3xl">Prospecção Comanda Fácil</h2><p className="mt-2 text-sm leading-6 text-slate-300">Busque exclusivamente restaurantes, pizzarias, lanchonetes e salgaderias. A carteira é separada do ProspecMap.</p></div>
+      <form onSubmit={searchFoodBusinesses} className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5"><h3 className="font-bold">Buscar estabelecimentos no Google Maps</h3><div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Tipo<select value={foodNiche} onChange={(e)=>setFoodNiche(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 font-normal">{foodCategories.map((c)=><option key={c}>{c}</option>)}</select></label>
+        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Cidade<input value={foodCity} onChange={(e)=>setFoodCity(e.target.value)} placeholder="Ex.: Macaúbas" className="h-11 rounded-xl border border-slate-200 px-3 font-normal" required /></label>
+        <label className="grid gap-1.5 text-sm font-semibold text-slate-700">Estado<input value={foodState} onChange={(e)=>setFoodState(e.target.value)} placeholder="Ex.: BA" className="h-11 rounded-xl border border-slate-200 px-3 font-normal" required /></label></div>
+        <button type="submit" disabled={foodLoading} className="mt-4 flex h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-60">{foodLoading?<LoaderCircle className="size-4 animate-spin"/>:<Search className="size-4"/>}{foodLoading?'Buscando...':'Buscar estabelecimentos'}</button>
+        {foodError&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{foodError}</p>}{foodMessage&&<p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{foodMessage}</p>}
+      </form>
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><div className="mb-3 flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Carteira Comanda Fácil</p><h3 className="text-lg font-bold text-slate-900">Estabelecimentos encontrados</h3></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800">{foodLeads.length}</span></div>
+        {foodLeads.length===0?<p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Faça uma busca para encontrar estabelecimentos.</p>:<div className="grid gap-3 md:grid-cols-2">{foodLeads.map((lead)=><article key={lead.id} className="rounded-xl border border-slate-200 p-4"><h4 className="font-bold text-slate-900">{lead.name}</h4><p className="mt-1 text-xs text-emerald-700">{lead.niche} · {lead.city}, {lead.state}</p>{lead.address&&<p className="mt-2 text-xs text-slate-500">{lead.address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {lead.whatsapp}</p><div className="mt-4 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(lead)} className="inline-flex items-center gap-2 rounded-xl bg-[#16834b] px-4 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==lead.id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>)}</div>}
+      </div>
+    </div> : <> 
     <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 lg:px-8">
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Total de leads</span><Building2 className="size-4 text-[#347d79]" /></div><p className="mt-3 text-3xl font-black tracking-tight text-slate-900">{leads.length}</p><p className="mt-1 text-xs text-slate-500">Empresas na carteira</p></div>
@@ -530,6 +592,7 @@ export default function Page() {
 <section className="fixed right-3 top-2 z-50 w-auto rounded-xl bg-[#0b1820] p-1"><div className="inline-flex min-h-[88px] items-center justify-center rounded-xl border border-white/15 bg-[#14283d] px-4 py-2 shadow-lg"><div className="flex flex-col items-center justify-center"><span className={`text-2xl font-black tabular-nums leading-none ${dailyApproaches >= 20 ? "text-red-300" : "text-emerald-300"}`}>{dailyApproaches}</span><span className="mt-1 whitespace-nowrap text-[10px] font-semibold text-slate-300">Controle diário</span></div></div></section>
         <section className="mx-auto w-full max-w-6xl px-3 pb-10 sm:px-6 lg:px-8"><div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#347d79]">Registro de exclusões</p><h2 className="mt-1 text-lg font-bold text-slate-950">Histórico de empresas apagadas</h2></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{deletedCompanyHistory.length}</span></div><label className="mb-3 block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Pesquisar estabelecimento em tempo real</span><input type="search" value={deletedHistorySearch} onChange={(event) => setDeletedHistorySearch(event.target.value)} placeholder="Digite nome, cidade ou nicho..." className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#347d79] focus:ring-2 focus:ring-[#347d79]/15" /></label>{(() => { const q = deletedHistorySearch.trim().toLocaleLowerCase('pt-BR'); const matches = deletedCompanyHistory.filter((entry) => { const company = typeof entry === "string" ? { name: entry, city: "", state: "", country: "", niche: "", cep: "" } : entry; return !q || [company.name, company.city, company.state, company.country, company.niche, company.cep].some((value) => value.toLocaleLowerCase('pt-BR').includes(q)); }); return matches.length === 0 ? <p className="rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">{deletedCompanyHistory.length === 0 ? "As empresas apagadas aparecerão aqui com os dados disponíveis." : "Nenhum estabelecimento encontrado para essa pesquisa."}</p> : <ul className="max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]">{matches.map((entry, index) => { const company = typeof entry === "string" ? { name: entry, city: "Não informado", state: "", country: "Não informado", niche: "Não informado", cep: "Não informado" } : entry; return <li key={index} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 text-sm text-slate-700"><p className="font-bold text-slate-900">{company.name}</p><p className="mt-1 font-medium">Cidade: {company.city}{company.state ? `, ${company.state}` : ""} · País: {company.country}</p><p className="mt-1 font-medium">Nicho: {company.niche} · CEP: {company.cep}</p><button type="button" onClick={() => { const mapsUrl = "mapsUrl" in company ? company.mapsUrl : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${company.name} ${company.city} ${company.state}`)}`; navigator.clipboard.writeText(mapsUrl).then(() => window.alert("Link do Google Maps copiado!")).catch(() => window.prompt("Copie o link do Google Maps:", mapsUrl)) }} className="mt-2 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#347d79] hover:bg-slate-50">Copiar link do Google Maps</button></li> })}</ul> })()}</div></section>
     {isFormOpen && <LeadForm lead={editingLead} onClose={() => setIsFormOpen(false)} onSubmit={saveLead} />}
+    </>}
   </main>
 }
 
