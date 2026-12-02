@@ -553,10 +553,18 @@ export default function Page() {
       if (!response.ok) throw new Error(payload.error || 'Não foi possível pesquisar estabelecimentos.')
       const results = Array.isArray(payload.results) ? payload.results : []
       const imported: FoodLead[] = results.filter((p: {name?:string;phone?:string}) => Boolean(p.name?.trim()) && Boolean(p.phone?.trim())).map((p: {name:string;phone:string;address?:string;type?:string}) => ({ id: crypto.randomUUID(), name: p.name.trim(), niche: p.type || chosen.category, city: chosen.city, state: chosen.state, whatsapp: normalizePhone(p.phone, 'Brasil'), address: p.address || '' }))
-      const known = new Set(foodLeads.map((x) => x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase() + '|' + x.whatsapp))
-      const unique = imported.filter((x) => { const k=x.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()+'|'+x.whatsapp; if(known.has(k)) return false; known.add(k); return true })
+      const normalizeFoodName = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLocaleLowerCase('pt-BR')
+      const knownLeads = [...foodLeads, ...foodApproachHistory]
+      const isKnownFoodLead = (candidate: FoodLead) => knownLeads.some((saved) => (
+        (normalizeFoodName(saved.name) === normalizeFoodName(candidate.name)
+          && normalizeFoodName(saved.city) === normalizeFoodName(candidate.city)
+          && normalizeFoodName(saved.state) === normalizeFoodName(candidate.state))
+        || Boolean(candidate.whatsapp && saved.whatsapp && normalizePhone(saved.whatsapp, 'Brasil') === normalizePhone(candidate.whatsapp, 'Brasil'))
+      ))
+      const unique = imported.filter((candidate) => !isKnownFoodLead(candidate))
+      const duplicateCount = imported.length - unique.length
       setFoodLeads((current) => [...unique, ...current])
-      setFoodMessage(chosen.category + ' · ' + chosen.city + '/' + chosen.state + ': ' + (unique.length ? unique.length+' estabelecimento(s) adicionado(s).'+(imported.length>unique.length?' Repetidos foram ignorados.':'') : 'nenhum estabelecimento novo com telefone foi encontrado. Clique para sortear outra busca.'))
+      setFoodMessage(chosen.category + ' · ' + chosen.city + '/' + chosen.state + ': ' + (unique.length ? unique.length+' estabelecimento(s) novo(s) adicionado(s).' : 'nenhum estabelecimento novo foi encontrado.') + (duplicateCount ? ' ' + duplicateCount + ' repetido(s) identificado(s) e bloqueado(s).' : ''))
     } catch (error) { setFoodError(error instanceof Error ? error.message : 'Erro na pesquisa.') }
     finally { setFoodLoading(false) }
   }
@@ -574,8 +582,22 @@ Conheça: https://shre.ink/ComandaFacil`
     return Boolean(opened)
   }
   const approachFoodLead = (lead: FoodLead) => {
-    // Mesmo fluxo do ProspecMap: registrar, atualizar o contador diário,
-    // salvar no histórico e retirar o estabelecimento da carteira.
+    // Reproduz a proteção do ProspecMap: não permite abordar empresa já cadastrada
+    // na carteira nem estabelecimento que já consta no histórico de abordagens.
+    const normalizeFoodName = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLocaleLowerCase('pt-BR')
+    const sameFoodBusiness = (saved: FoodLead) => (
+      (normalizeFoodName(saved.name) === normalizeFoodName(lead.name)
+        && normalizeFoodName(saved.city) === normalizeFoodName(lead.city)
+        && normalizeFoodName(saved.state) === normalizeFoodName(lead.state))
+      || Boolean(saved.whatsapp && lead.whatsapp && normalizePhone(saved.whatsapp, 'Brasil') === normalizePhone(lead.whatsapp, 'Brasil'))
+    )
+    const repeatedInWallet = foodLeads.some((saved) => saved.id !== lead.id && sameFoodBusiness(saved))
+    const repeatedInHistory = foodApproachHistory.some(sameFoodBusiness)
+    if (repeatedInWallet || repeatedInHistory) {
+      window.alert('Estabelecimento repetido! Ele já está cadastrado ou já recebeu uma abordagem. O envio pelo WhatsApp foi bloqueado.')
+      setFoodMessage('Abordagem bloqueada: estabelecimento repetido. Nenhuma mensagem foi enviada.')
+      return
+    }
     const day = approachDayKey()
     try {
       const saved = JSON.parse(window.localStorage.getItem('comandafacil-daily-approaches') || '{}')
@@ -589,7 +611,6 @@ Conheça: https://shre.ink/ComandaFacil`
       window.alert('Não foi possível registrar a abordagem neste navegador.')
       return
     }
-    // Abrir WhatsApp após registrar para que a carteira avance como no ProspecMap.
     openFoodWhatsapp(lead)
     setFoodMessage(lead.name + ' foi registrada no histórico de abordagens. Próximo estabelecimento carregado.')
   }
