@@ -131,6 +131,7 @@ export default function Page() {
   const [siteMessage, setSiteMessage] = useState('')
   const [siteBusy, setSiteBusy] = useState<string | null>(null)
   const [dailyApproaches, setDailyApproaches] = useState(0)
+  const [foodDailyApproaches, setFoodDailyApproaches] = useState(0)
   const [approachResetAt, setApproachResetAt] = useState('')
   const [countdownNow, setCountdownNow] = useState(Date.now())
   const [scheduleModeEnabled, setScheduleModeEnabled] = useState(true)
@@ -194,11 +195,32 @@ export default function Page() {
     const slotLimit = active.slot === 'manha' ? 7 : active.slot === 'tarde1' ? 7 : 6
     return { allowed: true, slot: active.slot, message: 'Janela ativa: ' + active.label + '. Limite de ' + slotLimit + ' mensagens.' }
   }
+  const refreshFoodApproachCounter = () => {
+    const day = approachDayKey()
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('comandafacil-daily-approaches') || '{}')
+      if (saved.day !== day) {
+        window.localStorage.setItem('comandafacil-daily-approaches', JSON.stringify({ day, count: 0 }))
+        setFoodDailyApproaches(0)
+      } else setFoodDailyApproaches(Number(saved.count) || 0)
+    } catch { setFoodDailyApproaches(0) }
+  }
+  const adjustFoodApproachCount = (delta: number) => {
+    const day = approachDayKey()
+    const next = Math.max(0, foodDailyApproaches + delta)
+    try {
+      window.localStorage.setItem('comandafacil-daily-approaches', JSON.stringify({ day, count: next }))
+      setFoodDailyApproaches(next)
+    } catch {
+      window.alert('Não foi possível atualizar o contador do Comanda Fácil neste navegador.')
+    }
+  }
   useEffect(() => {
     refreshApproachCounter()
     const timer = window.setInterval(refreshApproachCounter, 30000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => { refreshFoodApproachCounter() }, [])
   useEffect(() => {
     try { setScheduleModeEnabled(window.localStorage.getItem('prospecmap-schedule-mode-enabled') !== 'false') } catch {}
   }, [])
@@ -561,7 +583,7 @@ Conheça: https://shre.ink/ComandaFacil`
         {foodError&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{foodError}</p>}{foodMessage&&<p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{foodMessage}</p>}
       </div>
       <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><div className="mb-3 flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Carteira Comanda Fácil</p><h3 className="text-lg font-bold text-slate-900">Estabelecimentos encontrados</h3></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800">{foodLeads.length}</span></div>
-        {foodLeads.length===0?<p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Faça uma busca para encontrar estabelecimentos.</p>:<><div className="grid gap-3 md:grid-cols-2">{foodLeads.slice(1).map((lead)=><article key={lead.id} className="rounded-xl border border-slate-200 p-4"><h4 className="font-bold text-slate-900">{lead.name}</h4><p className="mt-1 text-xs text-emerald-700">{lead.niche} · {lead.city}, {lead.state}</p>{lead.address&&<p className="mt-2 text-xs text-slate-500">{lead.address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {lead.whatsapp}</p><div className="mt-4 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(lead)} className="inline-flex items-center gap-2 rounded-xl bg-[#16834b] px-4 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==lead.id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>)}</div><div className="fixed inset-x-3 bottom-2 z-40 mx-auto w-auto max-w-md overflow-hidden rounded-xl bg-[#0b1820] p-1 shadow-2xl shadow-black/40 ring-1 ring-white/15"><div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#142630] px-3 py-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-white">{foodLeads[0].name}</p><p className="text-[11px] text-slate-300">{foodFloatingMinimized ? "Cartão do estabelecimento minimizado" : "Cartão flutuante do estabelecimento"}</p></div><button type="button" onClick={()=>setFoodFloatingMinimized((value)=>!value)} aria-expanded={!foodFloatingMinimized} className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#bfa153]/60 bg-white/5 px-3 text-xs font-bold text-[#f0d78e] hover:bg-white/10">{foodFloatingMinimized?<><ChevronDown className="size-4"/>Expandir</>:<><ChevronDown className="size-4 rotate-180"/>Minimizar</>}</button></div>{!foodFloatingMinimized&&<article className="rounded-lg border border-white/10 bg-white p-3 text-slate-900"><h4 className="font-bold">{foodLeads[0].name}</h4><p className="mt-1 text-xs text-emerald-700">{foodLeads[0].niche} · {foodLeads[0].city}, {foodLeads[0].state}</p>{foodLeads[0].address&&<p className="mt-2 text-xs text-slate-500">{foodLeads[0].address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {foodLeads[0].whatsapp}</p><div className="mt-3 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(foodLeads[0])} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16834b] px-3 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==foodLeads[0].id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>}</div></>}
+        {foodLeads.length===0?<p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Faça uma busca para encontrar estabelecimentos.</p>:<><div className="grid gap-3 md:grid-cols-2">{foodLeads.slice(1).map((lead)=><article key={lead.id} className="rounded-xl border border-slate-200 p-4"><h4 className="font-bold text-slate-900">{lead.name}</h4><p className="mt-1 text-xs text-emerald-700">{lead.niche} · {lead.city}, {lead.state}</p>{lead.address&&<p className="mt-2 text-xs text-slate-500">{lead.address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {lead.whatsapp}</p><div className="mt-4 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(lead)} className="inline-flex items-center gap-2 rounded-xl bg-[#16834b] px-4 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==lead.id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>)}</div><div className="fixed inset-x-3 bottom-2 z-40 mx-auto w-auto max-w-md overflow-hidden rounded-xl bg-[#0b1820] p-1 shadow-2xl shadow-black/40 ring-1 ring-white/15"><div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#142630] px-3 py-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-white">{foodLeads[0].name}</p><p className="text-[11px] text-slate-300">{foodFloatingMinimized ? "Cartão do estabelecimento minimizado" : "Cartão flutuante do estabelecimento"}</p></div><div className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#0b1820] px-2 py-1"><span className={`min-w-5 text-center text-lg font-black tabular-nums ${foodDailyApproaches >= 20 ? "text-red-300" : "text-emerald-300"}`}>{foodDailyApproaches}</span><button type="button" onClick={()=>adjustFoodApproachCount(-1)} aria-label="Diminuir contador de envios do Comanda Fácil" className="flex size-7 items-center justify-center rounded-md bg-white/10 text-lg font-bold text-white hover:bg-white/20">−</button><button type="button" onClick={()=>adjustFoodApproachCount(1)} aria-label="Aumentar contador de envios do Comanda Fácil" className="flex size-7 items-center justify-center rounded-md bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-500">+</button></div><button type="button" onClick={()=>setFoodFloatingMinimized((value)=>!value)} aria-expanded={!foodFloatingMinimized} className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#bfa153]/60 bg-white/5 px-3 text-xs font-bold text-[#f0d78e] hover:bg-white/10">{foodFloatingMinimized?<><ChevronDown className="size-4"/>Expandir</>:<><ChevronDown className="size-4 rotate-180"/>Minimizar</>}</button></div>{!foodFloatingMinimized&&<article className="rounded-lg border border-white/10 bg-white p-3 text-slate-900"><h4 className="font-bold">{foodLeads[0].name}</h4><p className="mt-1 text-xs text-emerald-700">{foodLeads[0].niche} · {foodLeads[0].city}, {foodLeads[0].state}</p>{foodLeads[0].address&&<p className="mt-2 text-xs text-slate-500">{foodLeads[0].address}</p>}<p className="mt-2 text-xs text-slate-500">Telefone: {foodLeads[0].whatsapp}</p><div className="mt-3 flex gap-2"><button type="button" onClick={()=>openFoodWhatsapp(foodLeads[0])} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16834b] px-3 py-2.5 text-xs font-bold text-white"><MessageCircle className="size-4"/>Abordar pelo WhatsApp</button><button type="button" onClick={()=>setFoodLeads((cur)=>cur.filter((x)=>x.id!==foodLeads[0].id))} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600">Excluir</button></div></article>}</div></>}
       </div>
     </div> : <> 
     <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 lg:px-8">
