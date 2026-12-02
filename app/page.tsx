@@ -535,9 +535,9 @@ export default function Page() {
     finally { setFoodLoading(false) }
   }
   const openFoodWhatsapp = (lead: FoodLead) => {
-    const message = `Olá, tudo bem? 😊
+    const message = `Olá ${lead.name}, tudo bem? 😊
 
-Meu nome é Francielly e gostaria de apresentar o Comanda Fácil, uma solução para modernizar o atendimento do seu ${lead.niche.toLowerCase()}.
+Meu nome é Francielly e gostaria de apresentar o Comanda Fácil, uma solução para modernizar o atendimento do seu estabelecimento.
 
 Com o garçom virtual, o cliente aponta a câmera para o QR Code, acessa o cardápio digital e faz o pedido com praticidade, sem precisar chamar o garçom a todo momento. Sua equipe ganha agilidade e o estabelecimento organiza melhor os pedidos.
 
