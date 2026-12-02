@@ -536,13 +536,11 @@ export default function Page() {
   const openFoodWhatsapp = (lead: FoodLead) => {
     const message = `Olá, tudo bem? 😊
 
-Meu nome é Fabrício e gostaria de apresentar o Comanda Fácil, uma solução para modernizar o atendimento do seu ${lead.niche.toLowerCase()}.
+Meu nome é Francielly e gostaria de apresentar o Comanda Fácil, uma solução para modernizar o atendimento do seu ${lead.niche.toLowerCase()}.
 
 Com o garçom virtual, o cliente aponta a câmera para o QR Code, acessa o cardápio digital e faz o pedido com praticidade, sem precisar chamar o garçom a todo momento. Sua equipe ganha agilidade e o estabelecimento organiza melhor os pedidos.
 
-Conheça: https://shre.ink/ComandaFacil
-
-Posso mostrar como funciona para o seu estabelecimento?`
+Conheça: https://shre.ink/ComandaFacil`
     const phone = lead.whatsapp.replace(/\\D/g, '')
     if (!phone) { window.alert('Telefone inválido para WhatsApp.'); return }
     window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(message), '_blank', 'noopener,noreferrer')
