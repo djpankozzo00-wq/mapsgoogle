@@ -575,7 +575,7 @@ Meu nome é Francielly e gostaria de apresentar o Comanda Fácil, uma solução 
 
 Com o garçom virtual, o cliente aponta a câmera para o QR Code, acessa o cardápio digital e faz o pedido com praticidade, sem precisar chamar o garçom a todo momento. Sua equipe ganha agilidade e o estabelecimento organiza melhor os pedidos.
 
-Conheça: https://shre.ink/ComandaFacil`
+Assista ao vídeo de apresentação: https://shre.ink/ComandaFacil\n\nAcesse o painel do Comanda Fácil: https://shre.ink/PainelComandaFacil`
     const phone = lead.whatsapp.replace(/\\D/g, '')
     if (!phone) { window.alert('Telefone inválido para WhatsApp.'); return }
     const opened = window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(message), '_blank', 'noopener,noreferrer')
