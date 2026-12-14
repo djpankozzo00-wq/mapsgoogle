@@ -487,30 +487,50 @@ export default function Page() {
         searchCity = generated.city
         searchState = generated.state
       }
-      const response = await fetch('/api/hasdata/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ niche: searchNiche, city: searchCity, state: searchState, country: mapsCountry }),
-      })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Não foi possível pesquisar no Google Maps.')
-      const results = Array.isArray(payload.results) ? payload.results : []
-      const imported: Lead[] = results.filter((place: { name?: string; phone?: string; website?: string }) => Boolean(place.name?.trim()) && Boolean(place.phone?.trim()) && !place.website?.trim()).map((place: { name: string; phone?: string; address?: string; website?: string; type?: string; rating?: number | string; reviews?: number | string; placeId?: string }) => ({
-        id: crypto.randomUUID(),
-        name: place.name.trim(),
-        niche: place.type || searchNiche,
-        city: searchCity,
-        state: searchState.toUpperCase(),
-        country: countryLabels[mapsCountry],
-        status: 'A contactar' as LeadStatus,
-        whatsapp: normalizePhone(place.phone || '', place.country || 'Brasil'),
-        notes: [
-          place.address ? `Endereço: ${place.address}` : '',
-          place.website ? `Site: ${place.website}` : '',
-          place.rating !== undefined ? `Avaliação Google: ${place.rating}${place.reviews !== undefined ? ` (${place.reviews} avaliações)` : ''}` : '',
-          place.placeId ? `Google Maps ID: ${place.placeId}` : '',
-        ].filter(Boolean).join(' · '),
+      // Em vez de pesquisar apenas um nicho, sorteia um segmento diferente
+      // de vários setores e consulta todos na mesma cidade aleatória.
+      const selectedNiches = mapsCountry === 'BR'
+        ? businessNiches
+            .map((group) => ({ group, niche: group.items[Math.floor(Math.random() * group.items.length)] }))
+            .sort(() => Math.random() - 0.5)
+            .slice(0, 8)
+            .map((item) => item.niche)
+        : [searchNiche]
+      const searches = await Promise.allSettled(selectedNiches.map(async (niche) => {
+        const response = await fetch('/api/hasdata/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ niche, city: searchCity, state: searchState, country: mapsCountry }),
+        })
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error || `Falha ao pesquisar ${niche}.`)
+        return { niche, results: Array.isArray(payload.results) ? payload.results : [] }
       }))
+      const successfulSearches = searches
+        .filter((result): result is PromiseFulfilledResult<{ niche: string; results: Array<{ name?: string; phone?: string; website?: string; address?: string; type?: string; rating?: number | string; reviews?: number | string; placeId?: string }> }> => result.status === 'fulfilled')
+        .map((result) => result.value)
+      if (!successfulSearches.length) {
+        const failed = searches.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+        throw new Error(failed?.reason instanceof Error ? failed.reason.message : 'Não foi possível pesquisar os nichos desta cidade.')
+      }
+      const imported: Lead[] = successfulSearches.flatMap(({ niche, results }) => results
+        .filter((place) => Boolean(place.name?.trim()) && Boolean(place.phone?.trim()) && !place.website?.trim())
+        .map((place) => ({
+          id: crypto.randomUUID(),
+          name: place.name!.trim(),
+          niche: place.type || niche,
+          city: searchCity,
+          state: searchState.toUpperCase(),
+          country: countryLabels[mapsCountry],
+          status: 'A contactar' as LeadStatus,
+          whatsapp: normalizePhone(place.phone || '', mapsCountry === 'BR' ? 'Brasil' : countryLabels[mapsCountry]),
+          notes: [
+            place.address ? `Endereço: ${place.address}` : '',
+            place.website ? `Site: ${place.website}` : '',
+            place.rating !== undefined ? `Avaliação Google: ${place.rating}${place.reviews !== undefined ? ` (${place.reviews} avaliações)` : ''}` : '',
+            place.placeId ? `Google Maps ID: ${place.placeId}` : '',
+          ].filter(Boolean).join(' · '),
+        })))
       const existingKeys = new Set(leads.map(leadKey))
       let excludedKeys: string[] = []
       try { excludedKeys = JSON.parse(window.localStorage.getItem('prospecmap-excluded-leads') || '[]') as string[] } catch {}
@@ -522,9 +542,11 @@ export default function Page() {
         return imported.findIndex((item) => leadKey(item) === key) === index
       })
       setLeads((current) => [...uniqueImported, ...current])
+      const searchedNiches = successfulSearches.map((item) => item.niche)
+      const failedCount = searches.length - successfulSearches.length
       setMapsMessage(uniqueImported.length
-        ? `${uniqueImported.length} empresa(s) nova(s) importada(s) para sua carteira.${imported.length > uniqueImported.length ? ` ${imported.length - uniqueImported.length} repetida(s) ou já excluída(s) ignorada(s).` : ''}`
-        : `Não há mais empresas novas disponíveis para “${searchNiche}” em ${searchCity}, ${searchState.toUpperCase()} nos resultados encontrados. As empresas já cadastradas ou excluídas foram ignoradas.`)
+        ? `${uniqueImported.length} empresa(s) de ${searchedNiches.length} nichos diferentes importada(s) de ${searchCity}, ${searchState.toUpperCase()}.${imported.length > uniqueImported.length ? ` ${imported.length - uniqueImported.length} repetida(s) ou já excluída(s) ignorada(s).` : ''}${failedCount ? ` ${failedCount} nicho(s) não puderam ser consultados.` : ''}`
+        : `Não foram encontradas empresas novas nos ${searchedNiches.length} nichos consultados em ${searchCity}, ${searchState.toUpperCase()}. As empresas já cadastradas ou excluídas foram ignoradas.${failedCount ? ` ${failedCount} nicho(s) não puderam ser consultados.` : ''}`)
     } catch (error) {
       setMapsError(error instanceof Error ? error.message : 'Erro inesperado na pesquisa.')
     } finally {
