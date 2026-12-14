@@ -496,16 +496,24 @@ export default function Page() {
             .slice(0, 8)
             .map((item) => item.niche)
         : [searchNiche]
-      const searches = await Promise.allSettled(selectedNiches.map(async (niche) => {
-        const response = await fetch('/api/hasdata/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ niche, city: searchCity, state: searchState, country: mapsCountry }),
-        })
-        const payload = await response.json()
-        if (!response.ok) throw new Error(payload.error || `Falha ao pesquisar ${niche}.`)
-        return { niche, results: Array.isArray(payload.results) ? payload.results : [] }
-      }))
+      // Evita disparar oito consultas simultâneas na HasData, o que pode
+      // provocar bloqueios por limite de requisições. Consulta em lotes de 2.
+      const searches: PromiseSettledResult<{ niche: string; results: Array<{ name?: string; phone?: string; website?: string; address?: string; type?: string; rating?: number | string; reviews?: number | string; placeId?: string }> }>[] = []
+      for (let index = 0; index < selectedNiches.length; index += 2) {
+        const batch = selectedNiches.slice(index, index + 2)
+        const settled = await Promise.allSettled(batch.map(async (niche) => {
+          const response = await fetch('/api/hasdata/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ niche, city: searchCity, state: searchState, country: mapsCountry }),
+          })
+          const payload = await response.json()
+          if (!response.ok) throw new Error(payload.error || `Falha ao pesquisar ${niche}.`)
+          return { niche, results: Array.isArray(payload.results) ? payload.results : [] }
+        }))
+        searches.push(...settled)
+        if (index + 2 < selectedNiches.length) await new Promise((resolve) => setTimeout(resolve, 1200))
+      }
       const successfulSearches = searches
         .filter((result): result is PromiseFulfilledResult<{ niche: string; results: Array<{ name?: string; phone?: string; website?: string; address?: string; type?: string; rating?: number | string; reviews?: number | string; placeId?: string }> }> => result.status === 'fulfilled')
         .map((result) => result.value)
@@ -543,10 +551,14 @@ export default function Page() {
       })
       setLeads((current) => [...uniqueImported, ...current])
       const searchedNiches = successfulSearches.map((item) => item.niche)
-      const failedCount = searches.length - successfulSearches.length
+      const failedSearches = searches.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      const failedCount = failedSearches.length
+      const failureHint = failedCount
+        ? ` ${failedCount} nicho(s) falharam: ${[...new Set(failedSearches.map((item) => item.reason instanceof Error ? item.reason.message : 'Erro desconhecido'))].slice(0, 2).join(' / ')}.`
+        : ''
       setMapsMessage(uniqueImported.length
-        ? `${uniqueImported.length} empresa(s) de ${searchedNiches.length} nichos diferentes importada(s) de ${searchCity}, ${searchState.toUpperCase()}.${imported.length > uniqueImported.length ? ` ${imported.length - uniqueImported.length} repetida(s) ou já excluída(s) ignorada(s).` : ''}${failedCount ? ` ${failedCount} nicho(s) não puderam ser consultados.` : ''}`
-        : `Não foram encontradas empresas novas nos ${searchedNiches.length} nichos consultados em ${searchCity}, ${searchState.toUpperCase()}. As empresas já cadastradas ou excluídas foram ignoradas.${failedCount ? ` ${failedCount} nicho(s) não puderam ser consultados.` : ''}`)
+        ? `${uniqueImported.length} empresa(s) de ${searchedNiches.length} nichos diferentes importada(s) de ${searchCity}, ${searchState.toUpperCase()}.${imported.length > uniqueImported.length ? ` ${imported.length - uniqueImported.length} repetida(s) ou já excluída(s) ignorada(s).` : ''}${failureHint}`
+        : `Não foram encontradas empresas novas nos ${searchedNiches.length} nichos consultados em ${searchCity}, ${searchState.toUpperCase()}. As empresas já cadastradas ou excluídas foram ignoradas.${failureHint}`)
     } catch (error) {
       setMapsError(error instanceof Error ? error.message : 'Erro inesperado na pesquisa.')
     } finally {
