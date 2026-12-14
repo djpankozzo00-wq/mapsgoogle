@@ -363,7 +363,7 @@ export default function Page() {
   const leadKey = (lead: Pick<Lead, 'name' | 'city' | 'state'>) => [lead.name, lead.city, lead.state].map((value) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLowerCase()).join('|')
   const removeLead = (id: string) => {
     const lead = leads.find((item) => item.id === id)
-    if (!lead || !window.confirm('Excluir este lead? Ele também será marcado para não aparecer novamente nas próximas buscas.')) return
+    if (!lead) return
     try {
       const saved = JSON.parse(window.localStorage.getItem('prospecmap-excluded-leads') || '[]') as string[]
       const excluded = new Set(saved)
