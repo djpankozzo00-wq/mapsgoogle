@@ -493,7 +493,7 @@ export default function Page() {
         ? businessNiches
             .map((group) => ({ group, niche: group.items[Math.floor(Math.random() * group.items.length)] }))
             .sort(() => Math.random() - 0.5)
-            .slice(0, 8)
+            .slice(0, 3)
             .map((item) => item.niche)
         : [searchNiche]
       // Evita disparar oito consultas simultâneas na HasData, o que pode
